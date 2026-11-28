@@ -1128,6 +1128,14 @@ final class Streamer: ObservableObject {
                               pinned: true)
     }
 
+    /// Auto's shutter as a lock freezes it: snapped to anti-flicker's
+    /// n / (2 × mains) like the auto cap, so a lock never lands on an
+    /// odd reading such as 1/143. Values set by hand are never snapped.
+    private func frozenShutter(_ live: CameraManager.LiveValues) -> Double {
+        CameraManager.flickerSafe(live.shutterSeconds, mainsHz: camera.mainsHz,
+                                  longest: camera.maxShutterSeconds(fps: Int32(fps)))
+    }
+
     /// What the tray's lock button freezes. ISO and shutter lock one at
     /// a time from their own chips; `exposure` is the pair, for the EV
     /// chip and Lock all.
@@ -1176,15 +1184,21 @@ final class Streamer: ObservableObject {
         switch target {
         case .exposure:
             if let live {
-                if !exposureSetting.isoManual { iso = live.iso }
-                if !exposureSetting.shutterManual { shutterSeconds = live.shutterSeconds }
+                let shutter = exposureSetting.shutterManual ? shutterSeconds : frozenShutter(live)
+                // ISO takes up the snap, so the picture keeps its brightness.
+                if !exposureSetting.isoManual {
+                    let range = camera.isoRange
+                    iso = min(max(live.iso * Float(live.shutterSeconds / shutter),
+                                  range.lowerBound), range.upperBound)
+                }
+                shutterSeconds = shutter
             }
             exposureSetting = .manual
         case .iso:
             if let live { iso = live.iso }
             exposureSetting.isoManual = true
         case .shutter:
-            if let live { shutterSeconds = live.shutterSeconds }
+            if let live { shutterSeconds = frozenShutter(live) }
             exposureSetting.shutterManual = true
         case .whiteBalance:
             if let live {
