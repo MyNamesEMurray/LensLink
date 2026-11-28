@@ -48,6 +48,7 @@ struct ProHUD: View {
             }
             .padding(Theme.Space.s)
             .padding(.horizontal, frame?.leading ?? 0)
+            .zIndex(1)
             Spacer()
             VStack(spacing: Theme.Space.s) {
                 meters
