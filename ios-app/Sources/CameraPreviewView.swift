@@ -1,6 +1,33 @@
 import SwiftUI
 import AVFoundation
 
+/// Carries the background blur test's composited frames to the preview,
+/// which otherwise shows the raw camera. The view owns the display layer
+/// and `on`; the capture queue calls `show`, which does nothing while off.
+final class BlurPreviewSink: @unchecked Sendable {
+    let on = Locked(false)
+    private let layer = Locked<AVSampleBufferDisplayLayer?>(nil)
+
+    func attach(_ displayLayer: AVSampleBufferDisplayLayer?) {
+        layer.value = displayLayer
+    }
+
+    func show(_ sampleBuffer: CMSampleBuffer) {
+        guard on.value, let displayLayer = layer.value else { return }
+        if let attachments = CMSampleBufferGetSampleAttachmentsArray(
+                sampleBuffer, createIfNecessary: true),
+           CFArrayGetCount(attachments) > 0 {
+            let dict = unsafeBitCast(CFArrayGetValueAtIndex(attachments, 0),
+                                     to: CFMutableDictionary.self)
+            CFDictionarySetValue(dict,
+                Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(),
+                Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
+        }
+        if displayLayer.status == .failed { displayLayer.flush() }
+        displayLayer.enqueue(sampleBuffer)
+    }
+}
+
 /// Live camera preview backed by AVCaptureVideoPreviewLayer, with optional
 /// tap-to-focus (reports the tap in device coordinates) and pinch-to-zoom.
 struct CameraPreviewView: UIViewRepresentable {
@@ -19,6 +46,11 @@ struct CameraPreviewView: UIViewRepresentable {
     /// cover for as long as the phone sits dimmed — pure wasted power.
     /// Capture (and the outgoing stream) is unaffected.
     var previewEnabled: Bool = true
+    /// The blur test's frames, drawn over the camera preview while
+    /// `showsBlur`: Depth blur happens after capture, so the preview
+    /// layer alone would show the picture unblurred.
+    var blurSink: BlurPreviewSink?
+    var showsBlur = false
     /// Tap: focus/expose here. Reports the point in device coordinates
     /// (0…1, for the camera) and in this view's coordinates (for the
     /// marker drawn where the finger was).
@@ -44,12 +76,35 @@ struct CameraPreviewView: UIViewRepresentable {
         /// The camera's session queue (same lock discipline as attach —
         /// see the `sessionQueue` note on CameraPreviewView).
         var sessionQueue: DispatchQueue?
+        let blurLayer = AVSampleBufferDisplayLayer()
 
         // Rotation reaches a view as a re-layout, so this is the hook that
         // keeps the preview fullscreen through every UI orientation.
         override func layoutSubviews() {
             super.layoutSubviews()
             syncPreviewOrientation()
+            layoutBlurLayer()
+        }
+
+        /// The composited frames are sensor-native landscape (upright for
+        /// a landscape-right UI, front camera already mirrored), so the
+        /// layer turns them for the UI orientation the preview shows.
+        func layoutBlurLayer() {
+            let angle: CGFloat
+            switch window?.windowScene?.interfaceOrientation {
+            case .portrait: angle = .pi / 2
+            case .portraitUpsideDown: angle = -.pi / 2
+            case .landscapeLeft: angle = .pi
+            default: angle = 0
+            }
+            let size = abs(angle) == .pi / 2
+                ? CGSize(width: bounds.height, height: bounds.width) : bounds.size
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            blurLayer.bounds = CGRect(origin: .zero, size: size)
+            blurLayer.position = CGPoint(x: bounds.midX, y: bounds.midY)
+            blurLayer.setAffineTransform(CGAffineTransform(rotationAngle: angle))
+            CATransaction.commit()
         }
 
         /// Keeps the preview upright in whatever orientation the UI is in.
@@ -142,6 +197,10 @@ struct CameraPreviewView: UIViewRepresentable {
         view.sessionQueue = sessionQueue
         let layer = view.previewLayer
         layer.videoGravity = videoGravity
+        view.blurLayer.videoGravity = videoGravity
+        view.blurLayer.isHidden = true
+        layer.addSublayer(view.blurLayer)
+        blurSink?.attach(view.blurLayer)
         // Off-main attach (see `sessionQueue` note). The preview stays
         // blank until the session is running anyway, so deferring the
         // attach behind a pending startRunning() costs nothing visible.
@@ -191,6 +250,14 @@ struct CameraPreviewView: UIViewRepresentable {
     func updateUIView(_ uiView: PreviewView, context: Context) {
         context.coordinator.parent = self
         uiView.previewLayer.videoGravity = videoGravity
+        uiView.blurLayer.videoGravity = videoGravity
+        let blurOn = showsBlur && previewEnabled
+        if uiView.blurLayer.isHidden == blurOn {
+            blurSink?.on.value = blurOn
+            if !blurOn { uiView.blurLayer.flush() }
+            uiView.blurLayer.isHidden = !blurOn
+            uiView.layoutBlurLayer()
+        }
 
         // Off-main like attach/detach: the connection exists only after the
         // queued attach above has run, and toggling it shouldn't contend
@@ -210,6 +277,8 @@ struct CameraPreviewView: UIViewRepresentable {
         // stopRunning() executes, detaching here on the main thread would
         // block until the stop completes (the 2–5 s hang). The queue hop
         // retains the layer until the detach has actually run.
+        coordinator.parent.blurSink?.on.value = false
+        coordinator.parent.blurSink?.attach(nil)
         let layer = uiView.previewLayer
         coordinator.parent.sessionQueue.async {
             layer.session = nil

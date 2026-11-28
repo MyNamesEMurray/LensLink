@@ -103,6 +103,8 @@ struct StreamingView: View {
                 // untouched). The last frame freezes underneath, invisible
                 // behind the overlay.
                 previewEnabled: !dimmed,
+                blurSink: streamer.blurPreview,
+                showsBlur: streamer.blurPreviewActive,
                 onTapAtDevicePoint: { point, viewPoint in
                     touched()
                     let calibrating = pickingWhite && trayOpen

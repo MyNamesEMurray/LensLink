@@ -343,7 +343,6 @@ final class Streamer: ObservableObject {
     private func rebuildEncoder(codec activeCodec: VideoCodec,
                                 color: StreamColor) {
         guard let oldEncoder = encoder else { return }
-        oldEncoder.stop()
         let size = resolution.size
         let newEncoder = VideoEncoder(
             codec: activeCodec,
@@ -354,13 +353,39 @@ final class Streamer: ObservableObject {
             maximumQuality: quality == .maximum,
             qualityPriority: encoderQualityPriority(width: size.width,
                                                     height: size.height))
-        do {
-            try newEncoder.start()
-        } catch {
-            status = .error(error.localizedDescription)
-            stopKeepingError()
-            return
+        // VTCompressionSessionCreate blocks for seconds while the old
+        // session still holds a saturated hardware encoder (4K 120 fps
+        // Log): free it first, and create the new one off main.
+        encoderGeneration += 1
+        let generation = encoderGeneration
+        oldEncoder.stop {
+            let failure: Error?
+            do { try newEncoder.start(); failure = nil } catch { failure = error }
+            Task { @MainActor [weak self] in
+                guard let self, self.isStreaming,
+                      self.encoderGeneration == generation else {
+                    newEncoder.stop()
+                    return
+                }
+                if let failure {
+                    self.status = .error(failure.localizedDescription)
+                    self.stopKeepingError()
+                    return
+                }
+                self.installEncoder(newEncoder, size: size,
+                                    codec: activeCodec, color: color)
+            }
         }
+    }
+
+    /// Bumped by every rebuild and stream end, so a rebuild that
+    /// finishes after either is dropped.
+    private var encoderGeneration = 0
+
+    private func installEncoder(_ newEncoder: VideoEncoder,
+                                size: (width: Int32, height: Int32),
+                                codec activeCodec: VideoCodec,
+                                color: StreamColor) {
         newEncoder.onEncodedFrame = { [weak self] frame in
             self?.client.sendVideoFrame(frame)
         }
@@ -401,6 +426,7 @@ final class Streamer: ObservableObject {
         }
         updateBlurTestStatus(color: color)
         greenScreenDistance.value = Float(greenScreenMaxDistance)
+        blurPreviewActive = compositor?.mode == .backgroundBlur
         greenScreenDepthActive = compositor?.mode == .greenScreen
             && camera.depthAssistActive
         if zoom > camera.maxZoomFactor { zoom = camera.maxZoomFactor }
@@ -410,6 +436,7 @@ final class Streamer: ObservableObject {
         }
         let reframe = makeReframeStep()
         if let compositor {
+            let preview = compositor.mode == .backgroundBlur ? blurPreview : nil
             camera.onSampleBuffer = { [weak encoder, compositor, reframe,
                                        still = pausedStill,
                                        gate = pauseGate] sampleBuffer in
@@ -421,8 +448,11 @@ final class Streamer: ObservableObject {
                 // Vision/Metal failure returns the original buffer
                 // untouched; nil only on pool exhaustion — drop the
                 // frame, never queue.
-                if let composed = compositor.composite(sampleBuffer: sampleBuffer),
-                   let output = reframe(composed) {
+                guard let composed = compositor.composite(sampleBuffer: sampleBuffer) else {
+                    return
+                }
+                preview?.show(composed)
+                if let output = reframe(composed) {
                     // What the still is drawn from is what OBS was
                     // seeing: the composited frame, green screen and all.
                     still.note(output)
@@ -552,6 +582,9 @@ final class Streamer: ObservableObject {
     /// `.off` first; empty while not streaming, outside TestFlight, or
     /// with green screen on (the control hides).
     @Published private(set) var blurModes: [BlurTest] = []
+    /// Depth blur is armed, so the Live preview shows its frames.
+    @Published private(set) var blurPreviewActive = false
+    let blurPreview = BlurPreviewSink()
     /// The mode in force: the pick, or Off where the pick can't run.
     var effectiveBlur: BlurTest { blurModes.contains(blurTest) ? blurTest : .off }
     private var activeBlurTest: BlurTest {
@@ -2700,8 +2733,10 @@ final class Streamer: ObservableObject {
         compositor = nil
         greenScreenDepthActive = false
         blurModes = []
+        blurPreviewActive = false
         encoder?.stop()
         encoder = nil
+        encoderGeneration += 1
         audioReference?.stop()
         audioReference = nil
         micCapturePurpose = nil
