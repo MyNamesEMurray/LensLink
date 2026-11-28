@@ -35,28 +35,42 @@ struct ProHUD: View {
     var body: some View {
         let _ = PerfProbe.shared.redraw("ProHUD")
         VStack(spacing: 0) {
-            VStack(spacing: Theme.Space.s) {
-                topBar
-                    .overlay(alignment: .bottom) {
-                        if open == .format { hanging(.format) }
+            Group {
+                if landscape {
+                    topRow
+                        .overlay(alignment: .bottom) {
+                            if let open = open { hanging(open) }
+                        }
+                } else {
+                    VStack(spacing: Theme.Space.s) {
+                        topBar
+                            .overlay(alignment: .bottom) {
+                                if open == .format { hanging(.format) }
+                            }
+                            .zIndex(1)
+                        strip
+                            .overlay(alignment: .bottom) {
+                                if let open = open, open != .format { hanging(open) }
+                            }
                     }
-                    .zIndex(1)
-                strip
-                    .overlay(alignment: .bottom) {
-                        if let open = open, open != .format { hanging(open) }
-                    }
+                }
             }
             .padding(Theme.Space.s)
             .padding(.horizontal, frame?.leading ?? 0)
             .zIndex(1)
             Spacer()
-            VStack(spacing: Theme.Space.s) {
-                meters
-                toolRow
+            Group {
+                if landscape {
+                    bottomRow
+                } else {
+                    VStack(spacing: Theme.Space.s) {
+                        meters
+                        toolRow
+                    }
+                }
             }
             .padding(Theme.Space.s)
             .padding(.horizontal, frame?.leading ?? 0)
-            .background(Color.black.opacity(frame == nil ? 0.6 : 0).ignoresSafeArea(edges: .bottom))
         }
         .foregroundColor(Theme.textPrimary)
         .task {
@@ -76,6 +90,10 @@ struct ProHUD: View {
             }
         }
     }
+
+    /// No portrait frame means landscape: one top row and one slim
+    /// bottom row, so the picture keeps most of the height.
+    private var landscape: Bool { frame == nil }
 
     // MARK: - Top bar
 
@@ -97,6 +115,29 @@ struct ProHUD: View {
                 framesBox.frame(width: unit * Self.topWeights[2])
                 formatBox
                     .frame(width: unit * Self.topWeights[3])
+                moreMenu
+            }
+        }
+        .frame(height: Self.boxHeight)
+    }
+
+    /// Landscape: the top bar's boxes and the value strip in one row.
+    private var topRow: some View {
+        GeometryReader { proxy in
+            let shown = params
+            let weights = Self.topWeights + Array(repeating: 1, count: shown.count)
+            let spare = proxy.size.width - Self.moreWidth
+                - Self.gap * CGFloat(weights.count + 1)
+            let unit = max(spare, 0) / weights.reduce(0, +)
+            HStack(spacing: Self.gap) {
+                statusBox.frame(width: unit * Self.topWeights[0])
+                linkBox.frame(width: unit * Self.topWeights[1])
+                framesBox.frame(width: unit * Self.topWeights[2])
+                formatBox.frame(width: unit * Self.topWeights[3])
+                    .padding(.trailing, Self.gap)
+                ForEach(shown, id: \.self) { param in
+                    cell(param, height: Self.boxHeight).frame(width: unit)
+                }
                 moreMenu
             }
         }
@@ -241,7 +282,7 @@ struct ProHUD: View {
         }
     }
 
-    private func cell(_ param: Param) -> some View {
+    private func cell(_ param: Param, height: CGFloat = Theme.controlButton) -> some View {
         let selected = open == param
         return Button {
             touched()
@@ -259,7 +300,7 @@ struct ProHUD: View {
                     .minimumScaleFactor(0.5)
             }
             .proBox(selected: selected)
-            .frame(height: Theme.controlButton)
+            .frame(height: height)
             .overlay(alignment: .topTrailing) { badge(param) }
             .overlay(alignment: .bottom) {
                 if selected {
@@ -712,23 +753,46 @@ struct ProHUD: View {
 
     private var meters: some View {
         HStack(spacing: Theme.Space.l) {
-            if let percent = battery.percent {
-                HStack(spacing: Theme.Space.xs) {
-                    Image(systemName: StreamingView.batterySymbol(percent))
-                    if battery.isCharging {
-                        Image(systemName: "bolt.fill").font(.caption2)
-                    }
-                    Text(L("%lld%%", percent)).font(Self.mono)
-                }
-                .foregroundColor(batteryTint(percent))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(battery.isCharging
-                    ? L("Battery %lld percent, charging", percent)
-                    : L("Battery %lld percent", percent))
-            }
+            batteryReadout
             if probe.micMeter { MicRow(scope: scope) } else { Spacer(minLength: 0) }
         }
     }
+
+    @ViewBuilder private var batteryReadout: some View {
+        if let percent = battery.percent {
+            HStack(spacing: Theme.Space.xs) {
+                Image(systemName: StreamingView.batterySymbol(percent))
+                if battery.isCharging {
+                    Image(systemName: "bolt.fill").font(.caption2)
+                }
+                Text(L("%lld%%", percent)).font(Self.mono)
+            }
+            .foregroundColor(batteryTint(percent))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(battery.isCharging
+                ? L("Battery %lld percent, charging", percent)
+                : L("Battery %lld percent", percent))
+        }
+    }
+
+    /// Landscape: battery and mic in boxes at either end of the tool row.
+    private var bottomRow: some View {
+        HStack(spacing: Theme.Space.s) {
+            batteryReadout
+                .frame(maxWidth: .infinity)
+                .proBox()
+                .frame(width: Self.sideBoxWidth, height: Self.sideBoxHeight)
+            toolRow
+            Group {
+                if probe.micMeter { MicRow(scope: scope) } else { Color.clear }
+            }
+            .proBox()
+            .frame(width: Self.sideBoxWidth, height: Self.sideBoxHeight)
+        }
+    }
+
+    private static let sideBoxWidth: CGFloat = 180
+    private static let sideBoxHeight: CGFloat = 36
 
     /// The idle screen's rule: red at 20% or below, amber in Low Power
     /// Mode, plain while charging or fine.
@@ -758,7 +822,7 @@ struct ProHUD: View {
                     RoundedRectangle(cornerRadius: 5).fill(Theme.errorRed)
                         .frame(width: 24, height: 24)
                 }
-                .frame(width: 60, height: 60)
+                .frame(width: landscape ? 46 : 60, height: landscape ? 46 : 60)
             }
             .buttonStyle(.plain)
             .padding(.horizontal, Theme.Space.s)
@@ -774,7 +838,7 @@ struct ProHUD: View {
                      tint: Theme.cameraYellow) { streamer.flashlightOn.toggle() }
                     .disabled(!streamer.camera.hasFlashlight)
                 if !streamer.blurModes.isEmpty {
-                    BlurMenu(streamer: streamer, onTouch: touched)
+                    BlurMenu(streamer: streamer, labeled: !landscape, onTouch: touched)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -789,8 +853,10 @@ struct ProHUD: View {
         } label: {
             VStack(spacing: 2) {
                 Image(systemName: symbol).font(.system(size: 20))
-                Text(name).font(.system(size: 9, weight: .semibold)).lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                if !landscape {
+                    Text(name).font(.system(size: 9, weight: .semibold)).lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
             }
             .foregroundColor(on ? tint : Theme.textSecondary)
             .frame(maxWidth: .infinity, minHeight: Theme.controlButton)
@@ -811,7 +877,9 @@ struct ProHUD: View {
         } label: {
             VStack(spacing: 2) {
                 Image(systemName: "grid").font(.system(size: 20))
-                Text(L("Guides")).font(.system(size: 9, weight: .semibold)).lineLimit(1)
+                if !landscape {
+                    Text(L("Guides")).font(.system(size: 9, weight: .semibold)).lineLimit(1)
+                }
             }
             .foregroundColor(streamer.monitor.guide == .off ? Theme.textSecondary
                                                             : Theme.accent)
@@ -881,6 +949,7 @@ private extension View {
 struct BlurMenu: View {
     @ObservedObject var streamer: Streamer
     var compact = false
+    var labeled = true
     var onTouch: () -> Void = {}
 
     static func name(_ mode: Streamer.BlurTest) -> String {
@@ -913,8 +982,10 @@ struct BlurMenu: View {
             } else {
                 VStack(spacing: 2) {
                     Image(systemName: "camera.aperture").font(.system(size: 20))
-                    Text(verbatim: "Blur").font(.system(size: 9, weight: .semibold))
-                        .lineLimit(1)
+                    if labeled {
+                        Text(verbatim: "Blur").font(.system(size: 9, weight: .semibold))
+                            .lineLimit(1)
+                    }
                 }
                 .foregroundColor(current == .off ? Theme.textSecondary : Theme.accent)
                 .frame(maxWidth: .infinity, minHeight: Theme.controlButton)
