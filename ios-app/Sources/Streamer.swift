@@ -426,6 +426,7 @@ final class Streamer: ObservableObject {
         }
         updateBlurTestStatus(color: color)
         greenScreenDistance.value = Float(greenScreenMaxDistance)
+        blurPreviewActive = compositor?.mode == .backgroundBlur
         greenScreenDepthActive = compositor?.mode == .greenScreen
             && camera.depthAssistActive
         if zoom > camera.maxZoomFactor { zoom = camera.maxZoomFactor }
@@ -435,6 +436,7 @@ final class Streamer: ObservableObject {
         }
         let reframe = makeReframeStep()
         if let compositor {
+            let preview = compositor.mode == .backgroundBlur ? blurPreview : nil
             camera.onSampleBuffer = { [weak encoder, compositor, reframe,
                                        still = pausedStill,
                                        gate = pauseGate] sampleBuffer in
@@ -446,8 +448,11 @@ final class Streamer: ObservableObject {
                 // Vision/Metal failure returns the original buffer
                 // untouched; nil only on pool exhaustion — drop the
                 // frame, never queue.
-                if let composed = compositor.composite(sampleBuffer: sampleBuffer),
-                   let output = reframe(composed) {
+                guard let composed = compositor.composite(sampleBuffer: sampleBuffer) else {
+                    return
+                }
+                preview?.show(composed)
+                if let output = reframe(composed) {
                     // What the still is drawn from is what OBS was
                     // seeing: the composited frame, green screen and all.
                     still.note(output)
@@ -577,6 +582,9 @@ final class Streamer: ObservableObject {
     /// `.off` first; empty while not streaming, outside TestFlight, or
     /// with green screen on (the control hides).
     @Published private(set) var blurModes: [BlurTest] = []
+    /// Depth blur is armed, so the Live preview shows its frames.
+    @Published private(set) var blurPreviewActive = false
+    let blurPreview = BlurPreviewSink()
     /// The mode in force: the pick, or Off where the pick can't run.
     var effectiveBlur: BlurTest { blurModes.contains(blurTest) ? blurTest : .off }
     private var activeBlurTest: BlurTest {
@@ -2725,6 +2733,7 @@ final class Streamer: ObservableObject {
         compositor = nil
         greenScreenDepthActive = false
         blurModes = []
+        blurPreviewActive = false
         encoder?.stop()
         encoder = nil
         encoderGeneration += 1
