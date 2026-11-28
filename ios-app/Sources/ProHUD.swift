@@ -37,9 +37,14 @@ struct ProHUD: View {
         VStack(spacing: 0) {
             VStack(spacing: Theme.Space.s) {
                 topBar
-                if open == .format { panel(.format) }
+                    .overlay(alignment: .bottom) {
+                        if open == .format { hanging(.format) }
+                    }
+                    .zIndex(1)
                 strip
-                if let open = open, open != .format { panel(open) }
+                    .overlay(alignment: .bottom) {
+                        if let open = open, open != .format { hanging(open) }
+                    }
             }
             .padding(Theme.Space.s)
             .padding(.horizontal, frame?.leading ?? 0)
@@ -392,6 +397,14 @@ struct ProHUD: View {
                                         style: .continuous))
     }
 
+    /// A panel floats under the row that opened it, over what is below,
+    /// so opening it never moves the rest of the layout.
+    private func hanging(_ param: Param) -> some View {
+        panel(param)
+            .fixedSize(horizontal: false, vertical: true)
+            .alignmentGuide(.bottom) { $0[.top] - Theme.Space.s }
+    }
+
     @ViewBuilder private func dial(_ param: Param) -> some View {
         if param == .format {
             formatEditor
@@ -726,11 +739,16 @@ struct ProHUD: View {
 
     // MARK: - Tools
 
+    /// Two equal-width sides around Stop, so Stop stays centred however
+    /// many tools each side holds.
     private var toolRow: some View {
         HStack(spacing: 0) {
-            tool(L("Flip"), "arrow.triangle.2.circlepath.camera", on: false,
-                 tint: Theme.textPrimary) { streamer.flipCamera() }
-            guidesMenu
+            HStack(spacing: 0) {
+                tool(L("Flip"), "arrow.triangle.2.circlepath.camera", on: false,
+                     tint: Theme.textPrimary) { streamer.flipCamera() }
+                guidesMenu
+            }
+            .frame(maxWidth: .infinity)
             Button {
                 streamer.stop()
             } label: {
@@ -742,20 +760,23 @@ struct ProHUD: View {
                 .frame(width: 60, height: 60)
             }
             .buttonStyle(.plain)
-            .frame(maxWidth: .infinity)
+            .padding(.horizontal, Theme.Space.s)
             .accessibilityLabel(L("Stop camera"))
-            tool(streamer.isPaused ? L("Resume") : L("Pause"),
-                 streamer.isPaused ? "play.fill" : "pause.fill",
-                 on: streamer.isPaused, tint: Theme.connectAmber) {
-                streamer.setPaused(!streamer.isPaused, reason: .user)
+            HStack(spacing: 0) {
+                tool(streamer.isPaused ? L("Resume") : L("Pause"),
+                     streamer.isPaused ? "play.fill" : "pause.fill",
+                     on: streamer.isPaused, tint: Theme.connectAmber) {
+                    streamer.setPaused(!streamer.isPaused, reason: .user)
+                }
+                .disabled(streamer.isPaused && streamer.pauseReason != .user)
+                tool(L("Flashlight"), "flashlight.on.fill", on: streamer.flashlightOn,
+                     tint: Theme.cameraYellow) { streamer.flashlightOn.toggle() }
+                    .disabled(!streamer.camera.hasFlashlight)
+                if !streamer.blurModes.isEmpty {
+                    BlurMenu(streamer: streamer, onTouch: touched)
+                }
             }
-            .disabled(streamer.isPaused && streamer.pauseReason != .user)
-            tool(L("Flashlight"), "flashlight.on.fill", on: streamer.flashlightOn,
-                 tint: Theme.cameraYellow) { streamer.flashlightOn.toggle() }
-                .disabled(!streamer.camera.hasFlashlight)
-            if !streamer.blurModes.isEmpty {
-                BlurMenu(streamer: streamer, onTouch: touched)
-            }
+            .frame(maxWidth: .infinity)
         }
     }
 
