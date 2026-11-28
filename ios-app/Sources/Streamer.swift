@@ -343,7 +343,6 @@ final class Streamer: ObservableObject {
     private func rebuildEncoder(codec activeCodec: VideoCodec,
                                 color: StreamColor) {
         guard let oldEncoder = encoder else { return }
-        oldEncoder.stop()
         let size = resolution.size
         let newEncoder = VideoEncoder(
             codec: activeCodec,
@@ -354,13 +353,39 @@ final class Streamer: ObservableObject {
             maximumQuality: quality == .maximum,
             qualityPriority: encoderQualityPriority(width: size.width,
                                                     height: size.height))
-        do {
-            try newEncoder.start()
-        } catch {
-            status = .error(error.localizedDescription)
-            stopKeepingError()
-            return
+        // VTCompressionSessionCreate blocks for seconds while the old
+        // session still holds a saturated hardware encoder (4K 120 fps
+        // Log): free it first, and create the new one off main.
+        encoderGeneration += 1
+        let generation = encoderGeneration
+        oldEncoder.stop {
+            let failure: Error?
+            do { try newEncoder.start(); failure = nil } catch { failure = error }
+            Task { @MainActor [weak self] in
+                guard let self, self.isStreaming,
+                      self.encoderGeneration == generation else {
+                    newEncoder.stop()
+                    return
+                }
+                if let failure {
+                    self.status = .error(failure.localizedDescription)
+                    self.stopKeepingError()
+                    return
+                }
+                self.installEncoder(newEncoder, size: size,
+                                    codec: activeCodec, color: color)
+            }
         }
+    }
+
+    /// Bumped by every rebuild and stream end, so a rebuild that
+    /// finishes after either is dropped.
+    private var encoderGeneration = 0
+
+    private func installEncoder(_ newEncoder: VideoEncoder,
+                                size: (width: Int32, height: Int32),
+                                codec activeCodec: VideoCodec,
+                                color: StreamColor) {
         newEncoder.onEncodedFrame = { [weak self] frame in
             self?.client.sendVideoFrame(frame)
         }
@@ -2702,6 +2727,7 @@ final class Streamer: ObservableObject {
         blurModes = []
         encoder?.stop()
         encoder = nil
+        encoderGeneration += 1
         audioReference?.stop()
         audioReference = nil
         micCapturePurpose = nil

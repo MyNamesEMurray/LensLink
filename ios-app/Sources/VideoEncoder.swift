@@ -293,16 +293,19 @@ final class VideoEncoder {
     /// Returns at once: the caller is usually the main thread, and `lock`
     /// can be held for seconds by a saturated encoder (4K 120 fps Log).
     /// Frames still in flight are dropped, never emitted after this.
-    func stop() {
+    /// `then` runs on the control queue once the session is gone.
+    func stop(then done: (() -> Void)? = nil) {
         pendingLock.lock()
         stopped = true
         pendingLock.unlock()
         controlQueue.async { [self] in
             lock.lock()
-            defer { lock.unlock() }
-            guard let session else { return }
-            VTCompressionSessionInvalidate(session)
-            self.session = nil
+            if let session {
+                VTCompressionSessionInvalidate(session)
+                self.session = nil
+            }
+            lock.unlock()
+            done?()
         }
     }
     private var stopped = false
