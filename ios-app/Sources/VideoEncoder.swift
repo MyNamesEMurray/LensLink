@@ -255,8 +255,11 @@ final class VideoEncoder {
             pendingBitrate = nil
             pendingLock.unlock()
             guard let rate else { return }
+            // Not held across the call: stop() runs on this same serial
+            // queue, and holding it would stall encode() too.
             lock.lock()
-            defer { lock.unlock() }
+            let session = self.session
+            lock.unlock()
             guard let session else { return }
             Self.applyBitrate(rate, to: session, peakFactor: peakFactor)
         }
@@ -287,14 +290,22 @@ final class VideoEncoder {
                              value: limits as CFArray)
     }
 
+    /// Returns at once: the caller is usually the main thread, and `lock`
+    /// can be held for seconds by a saturated encoder (4K 120 fps Log).
+    /// Frames still in flight are dropped, never emitted after this.
     func stop() {
-        lock.lock()
-        defer { lock.unlock() }
-        guard let session else { return }
-        VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: .invalid)
-        VTCompressionSessionInvalidate(session)
-        self.session = nil
+        pendingLock.lock()
+        stopped = true
+        pendingLock.unlock()
+        controlQueue.async { [self] in
+            lock.lock()
+            defer { lock.unlock() }
+            guard let session else { return }
+            VTCompressionSessionInvalidate(session)
+            self.session = nil
+        }
     }
+    private var stopped = false
 
     /// Request that the next encoded frame is a keyframe (e.g. when a new
     /// connection is established mid-stream).
@@ -317,15 +328,18 @@ final class VideoEncoder {
     /// it. Same session, same output path; only the source differs.
     func encode(pixelBuffer imageBuffer: CVPixelBuffer, pts: CMTime,
                 duration: CMTime = .invalid) {
+        pendingLock.lock()
+        let stopped = self.stopped
+        let forceKeyframe = forceNextKeyframe && !stopped
+        if forceKeyframe { forceNextKeyframe = false }
+        pendingLock.unlock()
+        guard !stopped else { return }
+
         lock.lock()
         defer { lock.unlock() }
         guard let session else { return }
 
         var frameProperties: CFDictionary?
-        pendingLock.lock()
-        let forceKeyframe = forceNextKeyframe
-        forceNextKeyframe = false
-        pendingLock.unlock()
         if forceKeyframe {
             frameProperties = [kVTEncodeFrameOptionKey_ForceKeyFrame: kCFBooleanTrue!] as CFDictionary
         }
@@ -344,7 +358,10 @@ final class VideoEncoder {
     }
 
     private func emit(_ sampleBuffer: CMSampleBuffer) {
-        guard CMSampleBufferDataIsReady(sampleBuffer) else { return }
+        pendingLock.lock()
+        let stopped = self.stopped
+        pendingLock.unlock()
+        guard !stopped, CMSampleBufferDataIsReady(sampleBuffer) else { return }
 
         let isKeyframe = !sampleBufferIsNotSync(sampleBuffer)
         guard let annexB = annexBData(from: sampleBuffer, includeParameterSets: isKeyframe) else { return }
