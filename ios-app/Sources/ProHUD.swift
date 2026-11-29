@@ -808,16 +808,19 @@ struct ProHUD: View {
 
     // MARK: - Tools
 
-    /// Two equal-width sides around Stop, so Stop stays centred however
-    /// many tools each side holds.
+    /// Five equal slots, two tools either side of Stop, so the row is
+    /// evenly spaced with Stop in the middle. The Blur slot stays empty
+    /// when Blur is unavailable.
     private var toolRow: some View {
         HStack(spacing: 0) {
-            HStack(spacing: 0) {
-                tool(L("Flip"), "arrow.triangle.2.circlepath.camera", on: false,
-                     tint: Theme.textPrimary) { streamer.flipCamera() }
-                guidesMenu
+            tool(L("Flip"), "arrow.triangle.2.circlepath.camera", on: false,
+                 tint: Theme.textPrimary) { streamer.flipCamera() }
+            tool(streamer.isPaused ? L("Resume") : L("Pause"),
+                 streamer.isPaused ? "play.fill" : "pause.fill",
+                 on: streamer.isPaused, tint: Theme.connectAmber) {
+                streamer.setPaused(!streamer.isPaused, reason: .user)
             }
-            .frame(maxWidth: .infinity)
+            .disabled(streamer.isPaused && streamer.pauseReason != .user)
             Button {
                 streamer.stop()
             } label: {
@@ -829,23 +832,16 @@ struct ProHUD: View {
                 .frame(width: landscape ? 46 : 60, height: landscape ? 46 : 60)
             }
             .buttonStyle(.plain)
-            .padding(.horizontal, Theme.Space.s)
-            .accessibilityLabel(L("Stop camera"))
-            HStack(spacing: 0) {
-                tool(streamer.isPaused ? L("Resume") : L("Pause"),
-                     streamer.isPaused ? "play.fill" : "pause.fill",
-                     on: streamer.isPaused, tint: Theme.connectAmber) {
-                    streamer.setPaused(!streamer.isPaused, reason: .user)
-                }
-                .disabled(streamer.isPaused && streamer.pauseReason != .user)
-                tool(L("Flashlight"), "flashlight.on.fill", on: streamer.flashlightOn,
-                     tint: Theme.cameraYellow) { streamer.flashlightOn.toggle() }
-                    .disabled(!streamer.camera.hasFlashlight)
-                if !streamer.blurModes.isEmpty {
-                    BlurMenu(streamer: streamer, labeled: !landscape, onTouch: touched)
-                }
-            }
             .frame(maxWidth: .infinity)
+            .accessibilityLabel(L("Stop camera"))
+            tool(L("Flashlight"), "flashlight.on.fill", on: streamer.flashlightOn,
+                 tint: Theme.cameraYellow) { streamer.flashlightOn.toggle() }
+                .disabled(!streamer.camera.hasFlashlight)
+            if streamer.blurModes.isEmpty {
+                Color.clear.frame(maxWidth: .infinity)
+            } else {
+                BlurMenu(streamer: streamer, labeled: !landscape, onTouch: touched)
+            }
         }
     }
 
@@ -869,43 +865,6 @@ struct ProHUD: View {
         .buttonStyle(.plain)
         .accessibilityLabel(name)
         .accessibilityAddTraits(on ? .isSelected : [])
-    }
-
-    private var guidesMenu: some View {
-        SteadyMenu(key: [streamer.monitor.guide]) {
-            Picker(L("Guides"), selection: guideBinding) {
-                ForEach(Streamer.Guide.allCases) { guide in
-                    Text(Self.guideName(guide)).tag(guide)
-                }
-            }
-        } label: {
-            VStack(spacing: 2) {
-                Image(systemName: "grid").font(.system(size: 20))
-                if !landscape {
-                    Text(L("Guides")).font(.system(size: 9, weight: .semibold)).lineLimit(1)
-                }
-            }
-            .foregroundColor(streamer.monitor.guide == .off ? Theme.textSecondary
-                                                            : Theme.accent)
-            .frame(maxWidth: .infinity, minHeight: Theme.controlButton)
-            .contentShape(Rectangle())
-        }
-        .equatable()
-        .frame(maxWidth: .infinity)
-        .accessibilityLabel(L("Guides"))
-    }
-
-    static func guideName(_ guide: Streamer.Guide) -> String {
-        switch guide {
-        case .off: return L("Off")
-        case .grid: return L("Grid")
-        default: return guide.rawValue
-        }
-    }
-
-    private var guideBinding: Binding<Streamer.Guide> {
-        Binding(get: { streamer.monitor.guide },
-                set: { touched(); streamer.monitor.guide = $0 })
     }
 }
 

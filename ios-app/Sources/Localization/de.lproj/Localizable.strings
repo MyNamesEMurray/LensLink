@@ -725,11 +725,7 @@
 /* Pro interface: caption over the phone-mic level meter */
 "Mic" = "Mikro";
 
-/* Pro interface tool: frame lines and grid over the preview */
-"Guides" = "Hilfslinien";
 
-/* Pro interface guide: rule-of-thirds grid */
-"Grid" = "Raster";
 
 /* Camera sheet: header over stabilization, reframe, system video effects and remembered settings */
 "Picture" = "Bild";
