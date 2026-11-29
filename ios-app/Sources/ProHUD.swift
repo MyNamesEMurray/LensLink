@@ -38,19 +38,21 @@ struct ProHUD: View {
             Group {
                 if landscape {
                     topRow
-                        .overlay(alignment: .bottom) {
-                            if let open = open { hanging(open) }
+                        .overlay(alignment: .top) {
+                            if let open = open { hanging(open, below: Self.boxHeight) }
                         }
                 } else {
                     VStack(spacing: Theme.Space.s) {
                         topBar
-                            .overlay(alignment: .bottom) {
-                                if open == .format { hanging(.format) }
+                            .overlay(alignment: .top) {
+                                if open == .format { hanging(.format, below: Self.boxHeight) }
                             }
                             .zIndex(1)
                         strip
-                            .overlay(alignment: .bottom) {
-                                if let open = open, open != .format { hanging(open) }
+                            .overlay(alignment: .top) {
+                                if let open = open, open != .format {
+                                    hanging(open, below: Theme.controlButton)
+                                }
                             }
                     }
                 }
@@ -440,11 +442,13 @@ struct ProHUD: View {
     }
 
     /// A panel floats under the row that opened it, over what is below,
-    /// so opening it never moves the rest of the layout.
-    private func hanging(_ param: Param) -> some View {
+    /// so opening it never moves the rest of the layout. Pushed down by
+    /// the row's height: an alignment guide here was ignored on device
+    /// and the panel rose off the top of the screen.
+    private func hanging(_ param: Param, below rowHeight: CGFloat) -> some View {
         panel(param)
             .fixedSize(horizontal: false, vertical: true)
-            .alignmentGuide(.bottom) { $0[.top] - Theme.Space.s }
+            .padding(.top, rowHeight + Theme.Space.s)
     }
 
     @ViewBuilder private func dial(_ param: Param) -> some View {
