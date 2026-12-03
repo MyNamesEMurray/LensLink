@@ -153,23 +153,15 @@ to quote.
   build there, never in one workflow. Only runs on `main` save the
   libobs/FFmpeg caches; PRs restore them. Keep job names stable, since
   branch protection requires the checks by name.
-- **Merging to `main` auto-releases** when `obs-plugin/`, `ios-app/`,
-  `installer/` or `streamdeck/` changed: patch bump by default, or the bump named by a git
-  trailer on its own line in any commit of the PR — `Release-Bump: minor`,
-  `Release-Bump: major`, or `Release-Skip: true` (no release). Mind this
-  when writing commit messages. The TestFlight upload runs only when the
-  merge touched `ios-app/`.
-- `Release-Beta: true` publishes the same builds as a **pre-release**
-  (`v1.8.2-beta.1`) — still uploaded to TestFlight, but never "Latest" on
-  GitHub. Betas count up within a version; merging without the trailer
-  cuts the stable release. Details: `docs/DEVELOPMENT.md`.
-- Trailers are read across **every commit of the PR, last one wins**. A
-  release-suppressing trailer written for an early docs-only commit is
-  therefore revised by a later release request, rather than silently
-  killing the whole PR's release — which it did once.
-- **Never manually dispatch** `testflight.yml` or anything that creates
-  releases/tags — a run uploads a real build to TestFlight / publishes a
-  real release.
+- **Merging never releases.** A release is cut by hand: Actions →
+  **Cut release** (`auto-release.yml`) → Run workflow on `main`, with a
+  `bump` (patch/minor/major), `beta` (pre-release `v1.8.2-beta.1`, never
+  "Latest" on GitHub) and `testflight` (also upload the app). It tags the
+  next version, publishes the GitHub release with all builds, and uploads
+  to TestFlight when asked. Details: `docs/DEVELOPMENT.md`.
+- **Never dispatch** `auto-release.yml`, `testflight.yml` or anything else
+  that creates releases/tags unless the user asks — a run publishes a real
+  release / uploads a real build to TestFlight.
 
 ## Architecture
 

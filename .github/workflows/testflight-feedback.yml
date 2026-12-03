@@ -28,7 +28,7 @@ jobs:
       - name: Guard on secrets
         id: guard
         env:
-          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
         run: |
           if [ -n "$KEY_ID" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
@@ -44,9 +44,9 @@ jobs:
       - name: Mirror feedback into issues
         if: steps.guard.outputs.run == 'true'
         env:
-          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          ASC_KEY_P8: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           BUNDLE_ID: com.exaltedpixels.LensLinkCamera
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 .github/scripts/testflight_feedback.py

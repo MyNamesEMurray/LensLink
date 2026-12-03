@@ -7,10 +7,12 @@ name: TestFlight
 #
 # One-time setup (see docs/TESTFLIGHT.md): create an App Store Connect API
 # key and add these repository secrets:
-#   APP_STORE_CONNECT_KEY_ID       - the key's Key ID
-#   APP_STORE_CONNECT_ISSUER_ID    - the Issuer ID (Users and Access → Integrations)
-#   APP_STORE_CONNECT_KEY_P8       - the full contents of the .p8 file
-#   APPLE_TEAM_ID                  - your 10-character Developer Team ID
+#   ASC_KEY_ID       - the key's Key ID
+#   ASC_ISSUER_ID    - the Issuer ID (Users and Access → Integrations)
+#   ASC_KEY_P8       - the full contents of the .p8 file
+#   APPLE_TEAM_ID    - your 10-character Developer Team ID
+#   APPLE_DISTRIBUTION_CERT_P12       - optional, base64 of the team distribution .p12
+#   APPLE_DISTRIBUTION_CERT_PASSWORD  - its export password
 # and create the app record (bundle id com.exaltedpixels.LensLinkCamera) in
 # App Store Connect once.
 
@@ -57,7 +59,7 @@ jobs:
 
       - name: Guard on secrets
         env:
-          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
         run: |
           if [ -z "$KEY_ID" ]; then
             echo "::error::App Store Connect secrets are not set — see docs/TESTFLIGHT.md."
@@ -70,8 +72,8 @@ jobs:
 
       - name: Write App Store Connect API key
         env:
-          KEY_P8: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
-          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
         run: |
           mkdir -p ~/private_keys
           echo "$KEY_P8" > ~/private_keys/AuthKey_${KEY_ID}.p8
@@ -84,12 +86,44 @@ jobs:
       # which TestFlight then never offered as an update (auto-update
       # follows the highest number). Falls back to epoch seconds if ASC
       # is unreachable: ugly, but strictly increasing.
+      # Without a team certificate a fresh runner has no private key, and Apple may issue a new
+      # distribution certificate per run until the account hits its cap. Same step as TubeRemote.
+      - name: Import the signing certificate
+        env:
+          P12: ${{ secrets.APPLE_DISTRIBUTION_CERT_P12 }}
+          P12_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_CERT_PASSWORD }}
+        run: |
+          if [ -z "$P12" ]; then
+            echo "::warning::APPLE_DISTRIBUTION_CERT_P12 is not set. Export relies on Apple's managed signing, which may create a certificate per run."
+            exit 0
+          fi
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -base64 24)"
+          echo "KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$P12_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security -f pkcs12
+          rm -f "$RUNNER_TEMP/cert.p12"
+          # Without a partition list codesign waits on a prompt nobody can answer.
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          # -s replaces the search list, so name the existing keychains again.
+          security list-keychains -d user -s "$KEYCHAIN" \
+            $(security list-keychains -d user | tr -d '"')
+          if security find-identity -v -p codesigning "$KEYCHAIN" | grep -q "0 valid identities found"; then
+            echo "::error::The .p12 imported but holds no code-signing identity. If openssl 3 made it, re-export with -legacy."
+            exit 1
+          fi
+
       - name: Next build number (App Store Connect)
         id: buildnum
         env:
-          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          ASC_KEY_P8: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           BUNDLE_ID: com.exaltedpixels.LensLinkCamera
         run: |
           # Homebrew python3 is PEP 668 "externally managed" — venv it.
@@ -137,8 +171,8 @@ jobs:
 
       - name: Export & upload to TestFlight
         env:
-          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -o pipefail
@@ -170,6 +204,11 @@ jobs:
         if: always()
         run: rm -f ~/private_keys/AuthKey_*.p8
 
+      # The keychain holds a private key; never leave it behind.
+      - name: Remove the signing keychain
+        if: always() && env.KEYCHAIN != ''
+        run: security delete-keychain "$KEYCHAIN"
+
   distribute:
     name: What to Test & test groups
     needs: upload
@@ -190,9 +229,9 @@ jobs:
       # and testers are pointed at the build by hand.
       - name: Set "What to Test" and distribute to test groups
         env:
-          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          ASC_KEY_P8: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           BUNDLE_ID: com.exaltedpixels.LensLinkCamera
           # Group assignment splits by channel: ASC_BETA_GROUPS is for
           # STABLE releases only (the name predates pre-releases and stays

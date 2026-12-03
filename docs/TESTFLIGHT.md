@@ -21,9 +21,9 @@ repository secret**, four times:
 
 | Secret | Value |
 |---|---|
-| `APP_STORE_CONNECT_KEY_ID` | the Key ID from step 1 |
-| `APP_STORE_CONNECT_ISSUER_ID` | the Issuer ID from step 1 |
-| `APP_STORE_CONNECT_KEY_P8` | the *entire contents* of the `.p8` file (open it in a text editor, copy everything including the BEGIN/END lines) |
+| `ASC_KEY_ID` | the Key ID from step 1 |
+| `ASC_ISSUER_ID` | the Issuer ID from step 1 |
+| `ASC_KEY_P8` | the *entire contents* of the `.p8` file (open it in a text editor, copy everything including the BEGIN/END lines) |
 | `APPLE_TEAM_ID` | your 10-character Team ID ([developer.apple.com/account](https://developer.apple.com/account) → Membership details) |
 
 ## 3. Create the app record (once)
