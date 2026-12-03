@@ -187,97 +187,59 @@ fails instead of burning the six-hour default.
 
 ## Releases
 
-Every merge to `main` that touches `obs-plugin/`, `ios-app/`,
-`installer/` or `streamdeck/` automatically tags a version and publishes a
+Merging to `main` never releases. A release is cut by hand from the
+Actions tab: **Cut release**
+([`.github/workflows/auto-release.yml`](../.github/workflows/auto-release.yml))
+→ **Run workflow** on `main`. It tags the next version and publishes a
 GitHub Release with ready-to-install builds (Windows and macOS plugin
 installers and zips, Linux plugin tarball, unsigned IPA, Stream Deck
-plugin), via
-[`.github/workflows/auto-release.yml`](../.github/workflows/auto-release.yml).
-The TestFlight upload piggybacks on that release, but only when the merge
-touched `ios-app/`.
+plugin), then uploads the app to TestFlight if asked.
 
-The bump is a **git trailer** on its own line in any commit of the merged
-PR (case-insensitive):
-
-| Trailer line          | Bump   | Example                 |
-|-----------------------|--------|-------------------------|
-| *(none)*              | patch  | v0.3.0 → v0.3.1         |
-| `Release-Bump: minor` | minor  | v0.3.0 → v0.4.0         |
-| `Release-Bump: major` | major  | v0.3.0 → v1.0.0         |
-| `Release-Skip: true`  | none   | no release              |
-| `Release-Beta: true`  | *(as above)*, pre-release | v0.3.0 → v0.3.1-beta.1 |
+| Input        | Effect                                                         |
+|--------------|----------------------------------------------------------------|
+| `bump`       | `patch` v0.3.0 → v0.3.1, `minor` → v0.4.0, `major` → v1.0.0    |
+| `beta`       | pre-release: v0.3.0 → v0.3.1-beta.1                            |
+| `testflight` | also upload the iOS app (turn off for plugin-only releases)    |
 
 ### Beta releases
 
-`Release-Beta: true` ships everything a normal release does — same builds,
-same assets, **same TestFlight upload** (TestFlight is the beta channel
-either way) — but publishes the GitHub release flagged **Pre-release**. A
-pre-release never becomes "Latest", so the README's version badge and
-anyone downloading the latest release stay on the last stable build until
-you cut one.
+`beta` ships everything a normal release does — same builds, same assets,
+same TestFlight upload (TestFlight is the beta channel either way) — but
+publishes the GitHub release flagged **Pre-release**. A pre-release never
+becomes "Latest", so the README's version badge and anyone downloading the
+latest release stay on the last stable build until you cut one.
 
 The tag gains a `-beta.N` suffix inside the version it is a beta *of*, and
 `N` counts up as you iterate:
 
 ```
 v1.8.1                    <- last stable
-v1.8.2-beta.1             merge with Release-Beta: true
-v1.8.2-beta.2             merge again with Release-Beta: true
-v1.8.2                    merge without it — the beta becomes the release
+v1.8.2-beta.1             Cut release, beta on
+v1.8.2-beta.2             Cut release, beta on
+v1.8.2                    Cut release, beta off — the beta becomes the release
 ```
 
-Combine it with a bump trailer to beta a bigger version:
-`Release-Bump: minor` + `Release-Beta: true` → `v1.9.0-beta.1`.
+Combine it with a bump to beta a bigger version: `minor` + beta →
+`v1.9.0-beta.1`. The highest version any pre-release is a beta of is a
+floor: a computed version below it is replaced by it, so cutting the
+stable release of a `minor` beta line needs no second `minor`, and testers
+never watch the version go backwards.
 
-A beta line made that way needs no second bump trailer to land. "Merge
-without it and the beta becomes the release" used to be true only for a
-*patch* beta, where the plain merge happens to compute the same number.
-A bumped line sat above what the next plain merge would compute, so the
-stable was cut **underneath** it — `v1.10.0-beta.2` was public and on
-TestFlight when `v1.9.2` was cut, and testers watched the version go
-backwards. Now the highest version any pre-release is a beta of is
-treated as a floor: a computed version below it is replaced by it, and
-that line gets cut as documented. It can only move a version up, and it
-goes quiet once the line is cut, since the new stable tag then seeds
-everything after it.
+A `-beta.` tag publishes as a pre-release however it was created. A
+hand-pushed tag does not upload to TestFlight: releases published with
+`GITHUB_TOKEN` don't trigger other workflows, which is why Cut release
+*calls* TestFlight directly. Dispatch `testflight.yml` with the tag if you
+need that.
 
-A `-beta.` tag publishes as a pre-release however it was created, so a
-hand-pushed `v1.8.0-beta.1` doesn't become a stable release just because
-it arrived without the flag set. (A hand-pushed tag still won't upload to
-TestFlight — releases published with `GITHUB_TOKEN` don't trigger other
-workflows, which is why the auto-release path *calls* TestFlight directly.
-Dispatch `testflight.yml` with the tag if you need that.)
-
-Two details worth knowing. The next version is computed from **stable tags
-only** — git's version sort puts `v1.9.0-beta.2` *above* `v1.9.0`, and the
-patch field would read `0-beta.2`, which the shell can't add 1 to, so an
-unfiltered list would fail the next stable release outright. (Pre-releases
-still get a say afterwards, as the floor described above; they are read by
-stripping the suffix and comparing with `sort -V`, never by asking git to
-order the suffixed tags.) And the
-TestFlight "What to Test" notes are looked up **by tag**, because the
-`/releases/latest` endpoint is defined as the newest non-pre-release and
-would otherwise hand testers the previous stable release's changelog with
-nothing to indicate it had.
-
-Because it must be a standalone line, mentioning the keywords in prose
-can't trigger a bump.
-
-**The last directive wins.** Every commit since the newest release tag is
-scanned (so a merge that queued behind a running release keeps its
-trailers), in order, and the newest release directive is the one that
-counts. A `Release-Skip` from before the pushed merge is ignored, so an
-earlier skipped merge can't suppress this one. The computation lives in
+The next version is computed from **stable tags only** (git's version sort
+puts `v1.9.0-beta.2` above `v1.9.0`, and `0-beta.2` breaks the arithmetic);
+pre-releases count only as the floor above. The TestFlight "What to Test"
+notes are looked up **by tag**, because `/releases/latest` skips
+pre-releases. The computation lives in
 [`.github/scripts/next-version.sh`](../.github/scripts/next-version.sh),
 which `.github/scripts/test-next-version.sh` exercises in CI. If the
 release build fails before publishing, the workflow deletes the tag it
-pushed so the next merge reuses the number — a later
-commit revises an earlier one, in either direction. Asking to release
-clears an earlier skip; asking to skip after that suppresses it again.
-This matters on branches that start with a docs-only commit: a
-release-suppressing trailer written for that commit alone used to outrank
-every later, deliberate request, and the only sign was one line in the
-Auto Release log (it silently swallowed v1.8.0-beta.1 once).
+pushed so the next release reuses the number.
 
 Manual releases also work — push any `v*` tag:
 

@@ -33,12 +33,9 @@ surfaces follow).
 
 ## Releases
 
-Merging to `main` releases automatically when `obs-plugin/`, `ios-app/`,
-`installer/` or `streamdeck/` changed: a patch bump by default, or the bump named by a
-`Release-Bump: minor` / `Release-Bump: major` trailer line in a commit of
-the PR (`Release-Skip: true` suppresses it). `Release-Beta: true` publishes
-it as a pre-release instead — same builds, still uploaded to TestFlight,
-but not marked "Latest" on GitHub. Details in
+Merging to `main` never releases. The maintainer cuts releases by hand
+with the **Cut release** workflow (patch, minor or major bump, optional
+pre-release and TestFlight upload). Details in
 [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md#releases).
 
 ## Bugs and ideas
