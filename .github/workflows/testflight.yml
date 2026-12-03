@@ -7,9 +7,9 @@ name: TestFlight
 #
 # One-time setup (see docs/TESTFLIGHT.md): create an App Store Connect API
 # key and add these repository secrets:
-#   APP_STORE_CONNECT_KEY_ID       - the key's Key ID
-#   APP_STORE_CONNECT_ISSUER_ID    - the Issuer ID (Users and Access → Integrations)
-#   APP_STORE_CONNECT_KEY_P8       - the full contents of the .p8 file
+#   ASC_KEY_ID       - the key's Key ID
+#   ASC_ISSUER_ID    - the Issuer ID (Users and Access → Integrations)
+#   ASC_KEY_P8       - the full contents of the .p8 file
 #   APPLE_TEAM_ID                  - your 10-character Developer Team ID
 # and create the app record (bundle id com.exaltedpixels.LensLinkCamera) in
 # App Store Connect once.
@@ -57,7 +57,7 @@ jobs:
 
       - name: Guard on secrets
         env:
-          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
         run: |
           if [ -z "$KEY_ID" ]; then
             echo "::error::App Store Connect secrets are not set — see docs/TESTFLIGHT.md."
@@ -70,8 +70,8 @@ jobs:
 
       - name: Write App Store Connect API key
         env:
-          KEY_P8: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
-          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
         run: |
           mkdir -p ~/private_keys
           echo "$KEY_P8" > ~/private_keys/AuthKey_${KEY_ID}.p8
@@ -87,9 +87,9 @@ jobs:
       - name: Next build number (App Store Connect)
         id: buildnum
         env:
-          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          ASC_KEY_P8: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           BUNDLE_ID: com.exaltedpixels.LensLinkCamera
         run: |
           # Homebrew python3 is PEP 668 "externally managed" — venv it.
@@ -137,8 +137,8 @@ jobs:
 
       - name: Export & upload to TestFlight
         env:
-          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -o pipefail
@@ -190,9 +190,9 @@ jobs:
       # and testers are pointed at the build by hand.
       - name: Set "What to Test" and distribute to test groups
         env:
-          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          ASC_KEY_P8: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           BUNDLE_ID: com.exaltedpixels.LensLinkCamera
           # Group assignment splits by channel: ASC_BETA_GROUPS is for
           # STABLE releases only (the name predates pre-releases and stays
