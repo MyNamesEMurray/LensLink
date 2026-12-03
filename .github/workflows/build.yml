@@ -279,21 +279,9 @@ jobs:
             LensLink-installer-macos-universal.pkg
           retention-days: 7
 
+  # Keep this job name: branch protection requires the "iOS app (LensLink)" check.
   ios-app:
     name: iOS app (LensLink)
-    needs: changes
-    if: needs.changes.outputs.ios == 'true'
-    # Needs Xcode 16+: current XcodeGen emits project format 77, which
-    # Xcode 15 (macos-14 runners) cannot open.
-    runs-on: macos-15
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: ./.github/actions/unsigned-ipa
-
-  ios-app-xcode27:
-    name: iOS app (Xcode 27)
     needs: changes
     if: needs.changes.outputs.ios == 'true'
     runs-on: xcode-27
@@ -308,7 +296,7 @@ jobs:
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v7
         with:
-          name: LensLink-unsigned-ipa-xcode27
+          name: LensLink-unsigned-ipa
           path: ios-app/LensLink-unsigned.ipa
           retention-days: 7
 
