@@ -77,7 +77,7 @@ jobs:
             echo "tools=$read_only,Bash(gh pr review:*),Bash(gh pr merge:*)" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: anthropics/claude-code-action@eb56b6666facdbd501035f4a0269d8caee2e7a8b # v1.0.289
+      - uses: anthropics/claude-code-action@b316733c35db57a22f891345e735bf74e2ed4ac8 # v1.0.291
         if: steps.guard.outputs.run == 'true'
         env:
           # The action wires GITHUB_TOKEN into its *own* API calls, but a
